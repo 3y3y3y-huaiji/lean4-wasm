@@ -86,6 +86,19 @@ describe('classifyDiagnostic 与输出归一化', () => {
     expect(parsed.diagnostics[1]?.message).toContain('"abc"');
   });
 
+  it('无 file:line:col 头的错误输出按原始文本兜底归类', () => {
+    const parsed = parseNativeLeanOutput(
+      "unknown identifier 'totallyUnknownCrossDiffSymbol'\n",
+      '',
+      1,
+      15,
+    );
+    expect(parsed.diagnostics.some((d) => d.category === 'unknown-identifier')).toBe(true);
+    // 退出码为 0 时不兜底，避免把正常输出误判成错误。
+    const ok = parseNativeLeanOutput("unknown identifier 'x'\n", '', 0, 15);
+    expect(ok.diagnostics.some((d) => d.severity === 'error')).toBe(false);
+  });
+
   it('normalizeChromeLspResult 映射 severity、1-based 行号与 workerError', () => {
     const okRes = normalizeChromeLspResult(
       [{ severity: 3, message: '64', range: { start: { line: 2 } } }],

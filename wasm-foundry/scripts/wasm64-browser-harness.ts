@@ -604,21 +604,31 @@ const runCrossDiffMode = async (
 
   for (const item of cases) {
     const started = performance.now();
-    try {
-      const out = await runLspDoc(item.fileName, item.code, true, config, 0, preloaded);
-      results.push({
-        id: item.id,
-        diagnostics: out.diagnostics,
-        elapsedMs: out.elapsedMs,
-        peakMemoryBytes: out.peakMemoryBytes,
-      });
-    } catch (error: unknown) {
-      results.push({
-        id: item.id,
-        diagnostics: [],
-        elapsedMs: Math.round(performance.now() - started),
-        workerError: error instanceof Error ? error.message : String(error),
-      });
+    // 浏览器 Worker 偶发启动卡死/超时与运行时不变量无关；单次重试可避免把抖动计入门禁结果。
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        const out = await runLspDoc(item.fileName, item.code, true, config, 0, preloaded);
+        results.push({
+          id: item.id,
+          diagnostics: out.diagnostics,
+          elapsedMs: out.elapsedMs,
+          peakMemoryBytes: out.peakMemoryBytes,
+        });
+        break;
+      } catch (error: unknown) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (attempt < 2) {
+          log.push(`[cross-diff] ${item.id} 第 ${attempt} 次失败，重试一次: ${message}`);
+          continue;
+        }
+        results.push({
+          id: item.id,
+          diagnostics: [],
+          elapsedMs: Math.round(performance.now() - started),
+          workerError: message,
+        });
+        break;
+      }
     }
   }
 

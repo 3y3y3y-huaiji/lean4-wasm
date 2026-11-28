@@ -617,6 +617,18 @@ export const parseNativeLeanOutput = (
       line: item.line,
     };
   });
+  // 某些命令（如 `#check` 失败）可能不打印带 file:line:col 头的诊断；
+  // 退出码非零却没有解析出 error 时，用原始输出兜底归类，避免把已知错误误判成“无”。
+  if (exitCode !== 0 && !normalized.some((item) => item.severity === 'error')) {
+    const fallbackCategory = classifyDiagnostic('error', combined);
+    if (fallbackCategory !== 'other-error') {
+      normalized.push({
+        severity: 'error',
+        category: fallbackCategory,
+        message: combined.trim().slice(0, 500),
+      });
+    }
+  }
   const infoText = normalized
     .filter((item) => item.severity === 'info')
     .map((item) => item.message);
