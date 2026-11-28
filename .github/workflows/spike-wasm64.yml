@@ -539,8 +539,9 @@ jobs:
           cd work/browser
           pnpm exec tsx wasm64-browser-verify.ts ../../work/dist ../../work/olean32 --modes version,compile,lsp
 
-      # Issue #83 第二项：用同一批 22 组样本分别运行官方原生 lean 与真实 Chrome wasm64，强制校验退出码、错误类别与关键输出一致。
-      - name: 官方原生 Lean vs Chrome Wasm64 跨端差分一致性门禁（Init 22 组）
+      # Issue #83 第二项：用同一批 Init 组样本分别运行官方原生 lean 与真实 Chrome wasm64，强制校验退出码、错误类别与关键输出一致。
+      # 依赖 Std/Lean/Mathlib olean 的样本归入 deep 的全量清单，避免 smoke 的 Init-only 清单误报未知模块。
+      - name: 官方原生 Lean vs Chrome Wasm64 跨端差分一致性门禁（Init 19 组）
         timeout-minutes: 20
         run: |
           BOOT="$(node scripts/ci/boot-dir.ts)"

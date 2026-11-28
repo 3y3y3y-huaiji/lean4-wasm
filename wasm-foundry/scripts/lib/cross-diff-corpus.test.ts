@@ -31,12 +31,23 @@ describe('CROSS_DIFF_CORPUS 不变量与筛选', () => {
   });
 
   it('selectCrossDiffCases 支持 init / all 与按 id 过滤并在缺失时报错', () => {
-    expect(selectCrossDiffCases('init')).toHaveLength(22);
+    expect(selectCrossDiffCases('init')).toHaveLength(19);
     expect(selectCrossDiffCases('all')).toHaveLength(25);
     expect(selectCrossDiffCases('init', ['init_gmp_pow2_100']).map((c) => c.id)).toEqual([
       'init_gmp_pow2_100',
     ]);
     expect(() => selectCrossDiffCases('init', ['does_not_exist'])).toThrow(/未找到/);
+  });
+
+  it('init 套件只含可被 Init olean 清单满足的用例（Std/Lean/Mathlib 归入 deep）', () => {
+    expect(
+      CROSS_DIFF_CORPUS.filter((c) => c.suite === 'extended')
+        .map((c) => c.id)
+        .sort(),
+    ).toEqual(['mem_hashmap_10k', 'multifile_std_lean_json', 'rec_replace_shared_dag']);
+    for (const item of selectCrossDiffCases('init')) {
+      expect(item.code).not.toMatch(/^import (Std|Lean|Mathlib)/m);
+    }
   });
 });
 
@@ -46,6 +57,9 @@ describe('classifyDiagnostic 与输出归一化', () => {
     expect(classifyDiagnostic('warning', 'unused')).toBe('warning');
     expect(classifyDiagnostic('error', 'maximum recursion depth has been reached')).toBe(
       'recursion-depth',
+    );
+    expect(classifyDiagnostic('error', '`simp` failed: maximum number of steps exceeded')).toBe(
+      'max-steps',
     );
     expect(classifyDiagnostic('error', 'unknown module prefix NonExistent')).toBe('unknown-module');
     expect(classifyDiagnostic('error', 'unknown identifier `foo`')).toBe('unknown-identifier');

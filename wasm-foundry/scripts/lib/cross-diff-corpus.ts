@@ -10,7 +10,9 @@
  * - `mathlib-tactic`（3）：Mathlib.Order.Basic、Nat.Prime、Tactic.Ring。
  */
 
-export type CrossDiffSuite = 'init' | 'mathlib';
+// `init` 套件在 smoke 阶段运行，可伺服的 olean 清单只含 Init，故只能 import Init；
+// `extended` 依赖 Std/Lean olean，`mathlib` 额外依赖 Mathlib，二者都在 deep 的全量清单下运行。
+export type CrossDiffSuite = 'init' | 'extended' | 'mathlib';
 
 export type CrossDiffCategory =
   | 'core-proof'
@@ -26,6 +28,7 @@ export type DiagnosticCategory =
   | 'unsolved-goals'
   | 'unknown-module'
   | 'recursion-depth'
+  | 'max-steps'
   | 'other-error'
   | 'warning'
   | 'info';
@@ -104,8 +107,8 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
     code: [
       'import Init',
       '',
+      // `System.Platform.numBits` 由 opaque extern 提供，不能靠 `rfl` 在两端同时证明。
       '#eval System.Platform.numBits',
-      'example : System.Platform.numBits = 64 := rfl',
       '',
     ].join('\n'),
     expectOk: true,
@@ -230,7 +233,7 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
   },
   {
     id: 'rec_replace_shared_dag',
-    suite: 'init',
+    suite: 'extended',
     category: 'recursion-stack',
     description: 'Expr.replace 共享 DAG 子树与层级实例化（验证 replace_fn.cpp）',
     fileName: 'CdReplaceDag.lean',
@@ -254,7 +257,7 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
     id: 'rec_max_rec_depth_reject',
     suite: 'init',
     category: 'recursion-stack',
-    description: '超过 maxRecDepth 上限必须一致拒绝（不能崩溃放行）',
+    description: '线性 simp 重写链必须由 cfg.maxSteps 双端一致截断（DIV-001 资源边界）',
     fileName: 'CdRecDepthFail.lean',
     code: [
       'import Init',
@@ -263,12 +266,14 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
       '  | 0 => 0',
       '  | n + 1 => stepRec n',
       '',
-      'set_option maxRecDepth 16 in',
-      'example : stepRec 100 = 0 := by simp [stepRec]',
+      // 软 Fork 的 simpLoopStep 不再逐层递增 recDepth（DIV-001），
+      // 这里验证两端的最终防线都是 cfg.maxSteps，而不是靠栈溢出/挂起截断。
+      'example : stepRec 100 = 0 := by',
+      '  simp (config := { maxSteps := 20 }) [stepRec]',
       '',
     ].join('\n'),
     expectOk: false,
-    expectErrorCategory: 'recursion-depth',
+    expectErrorCategory: 'max-steps',
   },
 
   // === memory-alloc (4) ===
@@ -284,7 +289,7 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
   },
   {
     id: 'mem_hashmap_10k',
-    suite: 'init',
+    suite: 'extended',
     category: 'memory-alloc',
     description: 'Std.HashMap 10,000 键值插入与回查校验',
     fileName: 'CdHashMap10k.lean',
@@ -381,7 +386,7 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
   },
   {
     id: 'multifile_std_lean_json',
-    suite: 'init',
+    suite: 'extended',
     category: 'multi-file',
     description: '多模块交叉 import（Std.Data.HashMap + Lean.Data.Json）',
     fileName: 'CdStdLeanJson.lean',
@@ -438,7 +443,14 @@ export const CROSS_DIFF_CORPUS: readonly CrossDiffCase[] = [
     category: 'error-diagnostic',
     description: '未声明标识符诊断类别一致性',
     fileName: 'CdErrUnknownId.lean',
-    code: ['import Init', '', 'example : Nat := totallyUnknownCrossDiffSymbol', ''].join('\n'),
+    // 关掉 autoImplicit，避免未知标识符被当作隐式变量而得到与预期无关的诊断。
+    code: [
+      'import Init',
+      '',
+      'set_option autoImplicit false in',
+      '#check totallyUnknownCrossDiffSymbol',
+      '',
+    ].join('\n'),
     expectOk: false,
     expectErrorCategory: 'unknown-identifier',
   },
@@ -545,6 +557,7 @@ export const classifyDiagnostic = (
   if (severity !== 'error') return severity;
   const text = message.toLowerCase();
   if (/recursion depth|maximum recursion|stack overflow/.test(text)) return 'recursion-depth';
+  if (/maximum number of steps|maximum number of heartbeats/.test(text)) return 'max-steps';
   if (/unknown module|unknown package|object file .* does not exist|invalid import/.test(text)) {
     return 'unknown-module';
   }
